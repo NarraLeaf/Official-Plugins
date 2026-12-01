@@ -1,0 +1,39 @@
+name: Check registry access
+
+# Run by hand (Actions > Check registry access > Run workflow) after setting up
+# or rotating the registry app's credentials. It mints a token exactly as the
+# release workflow's `register` job does and checks what it can reach in
+# NarraLeaf/Plugins. Nothing is written.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get a token from the registry app
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.REGISTRY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REGISTRY_APP_PRIVATE_KEY }}
+          owner: NarraLeaf
+          repositories: Plugins
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Check what the token reaches
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          echo "App: ${APP_SLUG}"
+          gh api /installation/repositories --jq '"Installed on: " + ([.repositories[].full_name] | join(", "))'
+          gh api repos/NarraLeaf/Plugins --jq '"NarraLeaf/Plugins: push=" + (.permissions.push | tostring)'
+          gh api repos/NarraLeaf/Plugins/pulls?per_page=1 --jq '"Pull requests readable: yes"'
+          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          echo "Commits will be signed as ${APP_SLUG}[bot] (${bot_id})"
