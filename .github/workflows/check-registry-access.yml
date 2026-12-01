@@ -3,7 +3,8 @@ name: Check registry access
 # Run by hand (Actions > Check registry access > Run workflow) after setting up
 # or rotating the registry app's credentials. It mints a token exactly as the
 # release workflow's `register` job does and checks what it can reach in
-# NarraLeaf/Plugins. Nothing is written.
+# NarraLeaf/Plugins: it creates a scratch branch there and deletes it again,
+# which proves it can push the way registration does. Nothing else is written.
 on:
   workflow_dispatch:
 
@@ -33,7 +34,11 @@ jobs:
           set -euo pipefail
           echo "App: ${APP_SLUG}"
           gh api /installation/repositories --jq '"Installed on: " + ([.repositories[].full_name] | join(", "))'
-          gh api repos/NarraLeaf/Plugins --jq '"NarraLeaf/Plugins: push=" + (.permissions.push | tostring)'
+          sha=$(gh api repos/NarraLeaf/Plugins/git/ref/heads/master --jq .object.sha)
+          scratch="registry-access-check-${GITHUB_RUN_ID}"
+          gh api -X POST repos/NarraLeaf/Plugins/git/refs -f ref="refs/heads/${scratch}" -f sha="$sha" --silent
+          gh api -X DELETE "repos/NarraLeaf/Plugins/git/refs/heads/${scratch}" --silent
+          echo "Can push branches to NarraLeaf/Plugins: yes"
           gh api repos/NarraLeaf/Plugins/pulls?per_page=1 --jq '"Pull requests readable: yes"'
           bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
           echo "Commits will be signed as ${APP_SLUG}[bot] (${bot_id})"
