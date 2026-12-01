@@ -86,46 +86,6 @@
       }
     },
     {
-      "id": "narraleaf.auto-highlight",
-      "name": "Auto-Highlight",
-      "version": "0.1.0",
-      "description": "Highlights whoever is speaking and dims everyone else, automatically, at compile time. Adds Enable / Disable and manual highlight story actions.",
-      "publisher": "NarraLeaf",
-      "path": "plugins/narraleaf.auto-highlight",
-      "targets": [
-        "studio",
-        "runtime"
-      ],
-      "categories": [
-        "story"
-      ],
-      "keywords": [
-        "narraleaf",
-        "narraleaf-studio-plugin",
-        "story",
-        "highlight"
-      ],
-      "license": "MPL-2.0",
-      "contributes": {
-        "blueprintNodes": [],
-        "widgets": [],
-        "locales": []
-      },
-      "permissions": [],
-      "release": {
-        "tag": "narraleaf.auto-highlight@0.1.0",
-        "page": "https://github.com/NarraLeaf/Plugins/releases/tag/narraleaf.auto-highlight%400.1.0",
-        "download": "https://github.com/NarraLeaf/Plugins/releases/download/narraleaf.auto-highlight%400.1.0/narraleaf.auto-highlight-0.1.0.zip"
-      },
-      "studioVersion": ">=0.6.0",
-      "locales": {
-        "zh-CN": {
-          "name": "自动高亮",
-          "description": "编译时自动高亮说话的角色、压暗其他人。新增启用/停用与手动高亮的故事动作。"
-        }
-      }
-    },
-    {
       "id": "narraleaf.performance-inspector",
       "name": "Performance Inspector",
       "version": "0.2.0",
@@ -176,11 +136,11 @@
       "locales": {
         "zh-CN": {
           "name": "性能检查器",
-          "description": "在游戏内运行的性能分析器，由蓝图节点启动并打开浮层，不占用任何按键；如需快捷键，可用「按键按下时」事件头节点自行绑定。可查看帧率与卡顿、JavaScript 堆、长任务、本次运行取回的每个资产及其字节数与解码耗时，以及引擎图像缓存相对预算的占用；报告可复制为 JSON 或文字摘要"
+          "description": "跑在游戏里的性能分析器，由蓝图节点驱动——插件不占用任何按键，要快捷键就自己用 On Key Down 头绑。帧率与卡顿、JavaScript 堆、长任务、这一轮取过的每个资产及其字节数与解码耗时，以及引擎自己的图像缓存正持有多少、离预算还有多远。报告可以按 JSON 或文字摘要复制出来。"
         },
         "ja": {
           "name": "パフォーマンス インスペクター",
-          "description": "ゲーム内で動作するプロファイラ。ブループリントノードで計測を開始してオーバーレイを開き、プラグイン自身はキーを占有しない（ショートカットは「キーを押したとき」の先頭ノードで割り当てる）。フレームレートとヒッチ、JavaScript ヒープ、ロングタスク、取得した各アセットのバイト数とデコード時間、エンジンの画像キャッシュが予算に対して保持している量を表示し、レポートは JSON または文章の要約としてコピーできる"
+          "description": "ゲームの中で動くプロファイラ。ブループリントノードで開始と表示を行い、プラグイン自身はキーを一切占有しません（ショートカットは On Key Down ヘッドで自分で割り当てます）。フレームレートとヒッチ、JavaScript ヒープ、ロングタスク、取得した全アセットのバイト数とデコード時間、そしてエンジン自身の画像キャッシュが予算に対してどれだけ保持しているかを表示し、レポートは JSON または文章の要約としてコピーできます。"
         }
       }
     },
