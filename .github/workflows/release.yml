@@ -5,10 +5,11 @@ name: Release
 # Every other plugin is untouched, so plugins version independently.
 #
 # Studio's store lists a release only once it is registered in NarraLeaf/Plugins.
-# With the REGISTRY_TOKEN secret set, the `register` job opens that pull request
-# and sets it to merge itself once the registry's CI passes - the code was
-# reviewed here, so no one needs to click. Without the secret, the job summary
-# gives the command to run by hand.
+# The `register` job opens that pull request and sets it to merge itself once the
+# registry's CI passes - the code was reviewed here, so no one needs to click.
+# It acts as the registry GitHub App (REGISTRY_APP_CLIENT_ID variable and
+# REGISTRY_APP_PRIVATE_KEY secret), or else with a personal REGISTRY_TOKEN; with
+# neither, the job summary gives the command to run by hand.
 on:
   push:
     tags:
@@ -209,28 +210,36 @@ jobs:
   # Lists the release in Studio's store: a registration pull request to
   # NarraLeaf/Plugins, set to auto-merge. The registry's required `Registry`
   # check downloads the zip and compares it with the registration; only then
-  # does GitHub merge, and the merge (made with this token, so it raises push
-  # events) runs the registry's publish workflow. Needs the REGISTRY_TOKEN
-  # secret - a token with Contents and Pull requests write on NarraLeaf/Plugins.
-  # Without it, the summary says what to run.
+  # does GitHub merge, and that merge runs the registry's publish workflow.
+  #
+  # Credentials, first found wins:
+  #   1. the registry GitHub App - variable REGISTRY_APP_CLIENT_ID (the app's
+  #      Client ID), secret
+  #      REGISTRY_APP_PRIVATE_KEY; the app needs Contents and Pull requests
+  #      read/write and to be installed on NarraLeaf/Plugins. Its tokens last an
+  #      hour, belong to no person, and its pull requests are signed by the app;
+  #   2. a personal token in the REGISTRY_TOKEN secret with the same access.
+  # Not the workflow's own token: a merge made with it starts no workflows, so
+  # the registry would never publish.
   register:
     name: Register ${{ github.ref_name }}
     needs: [prepare, release]
     if: always() && needs.release.result == 'success'
     runs-on: ubuntu-latest
     env:
-      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      USE_APP: ${{ vars.REGISTRY_APP_CLIENT_ID != '' }}
+      HAS_TOKEN: ${{ secrets.REGISTRY_TOKEN != '' }}
       ID: ${{ needs.prepare.outputs.id }}
       VERSION: ${{ needs.prepare.outputs.version }}
       ZIP_URL: https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.id }}%40${{ needs.prepare.outputs.version }}/${{ needs.prepare.outputs.asset }}
     steps:
       - name: Say what to run by hand
-        if: env.REGISTRY_TOKEN == ''
+        if: env.USE_APP != 'true' && env.HAS_TOKEN != 'true'
         run: |
           {
             echo "## Register ${ID}@${VERSION} in the plugin store"
             echo
-            echo "REGISTRY_TOKEN is not set, so no pull request was opened. In a checkout of NarraLeaf/Plugins (master):"
+            echo "Neither the registry app (REGISTRY_APP_CLIENT_ID) nor REGISTRY_TOKEN is set, so no pull request was opened. In a checkout of NarraLeaf/Plugins (master):"
             echo
             echo '```bash'
             echo "node scripts/register.mjs ${ZIP_URL} --from-package <Official-Plugins checkout>/plugins/${ID}/package.json"
@@ -239,38 +248,59 @@ jobs:
             echo "Then commit plugins/${ID}/ and index.json and open a pull request to master."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Get a token from the registry app
+        id: app
+        if: env.USE_APP == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.REGISTRY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REGISTRY_APP_PRIVATE_KEY }}
+          owner: NarraLeaf
+          repositories: Plugins
+          # Only what registering needs, whatever else the app may be granted later.
+          permission-contents: write
+          permission-pull-requests: write
+
       # The plugin's package.json at the tag carries the store listing: licence,
       # categories, keywords and localized text.
       - uses: actions/checkout@v5
-        if: env.REGISTRY_TOKEN != ''
+        if: env.USE_APP == 'true' || env.HAS_TOKEN == 'true'
         with:
           path: source
           persist-credentials: false
 
       - uses: actions/checkout@v5
-        if: env.REGISTRY_TOKEN != ''
+        if: env.USE_APP == 'true' || env.HAS_TOKEN == 'true'
         with:
           repository: NarraLeaf/Plugins
           ref: master
           path: registry
-          token: ${{ secrets.REGISTRY_TOKEN }}
+          token: ${{ steps.app.outputs.token || secrets.REGISTRY_TOKEN }}
 
       - uses: actions/setup-node@v5
-        if: env.REGISTRY_TOKEN != ''
+        if: env.USE_APP == 'true' || env.HAS_TOKEN == 'true'
         with:
           node-version: 22
 
       - name: Open the registration pull request
-        if: env.REGISTRY_TOKEN != ''
+        if: env.USE_APP == 'true' || env.HAS_TOKEN == 'true'
         working-directory: registry
         env:
-          GH_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.REGISTRY_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token || secrets.REGISTRY_TOKEN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
           branch="register/${ID}-${VERSION}"
           node scripts/register.mjs "$ZIP_URL" --from-package "../source/plugins/${ID}/package.json"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Commits are signed as the app's bot account when the app is in use.
+          if [ -n "$APP_SLUG" ]; then
+            bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+            git config user.name "${APP_SLUG}[bot]"
+            git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
           git switch -c "$branch"
           git add "plugins/${ID}" index.json
           git commit -m "register: ${ID} ${VERSION}"
