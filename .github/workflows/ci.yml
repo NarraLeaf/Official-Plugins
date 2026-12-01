@@ -2,8 +2,9 @@ name: CI
 
 on:
   pull_request:
+    branches: [master]
   push:
-    branches: [master, develop]
+    branches: [master]
 
 jobs:
   registry:
@@ -27,9 +28,6 @@ jobs:
       # plugin that passes CI is one Studio will accept.
       - name: Validate manifests
         run: node scripts/validate.mjs
-
-      - name: Check index.json is in sync
-        run: node scripts/generate-index.mjs --check
 
       - name: Discover plugins
         id: discover
@@ -97,27 +95,3 @@ jobs:
           # which would drop the zip and trip if-no-files-found: error.
           include-hidden-files: true
           if-no-files-found: error
-
-  template:
-    name: Build template
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: corepack enable
-
-      # The starter is not indexed, but every new plugin is copied from it —
-      # an unbuilt template rots silently and takes new contributors with it.
-      - name: Install (immutable)
-        working-directory: template
-        run: yarn install --immutable
-
-      - name: Typecheck
-        working-directory: template
-        run: yarn typecheck
-
-      - name: Build
-        working-directory: template
-        run: yarn build

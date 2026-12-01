@@ -1,33 +1,24 @@
-<!-- Pull requests target `develop`, not `master`. -->
+<!-- Pull requests target `master`. Releasing is a tag; listing a release in Studio's store is a registration pull request to NarraLeaf/Plugins. -->
 
-## What does this plugin do?
+## What changed?
 
-<!-- One or two sentences. For changes to an existing plugin, describe what changed. -->
+<!-- Plugin id and one or two sentences. -->
 
 ## Checklist
 
-- [ ] Directory name matches the `id` in `manifest.json`
 - [ ] `manifest.json` and `package.json` declare the same `version`
 - [ ] `yarn.lock` is committed
 - [ ] `yarn typecheck` and `yarn build` pass in the plugin directory
 - [ ] `node scripts/validate.mjs` passes
-- [ ] `index.json` regenerated with `node scripts/generate-index.mjs` and committed
 - [ ] Every registered blueprint node / widget type is declared in `contributes`
 - [ ] Installed and tested the packaged zip in Studio
 
 ## Permissions
 
-<!--
-List every entry in `permissions` and why it is needed. Write "none" if empty.
-Plugins are not sandboxed, so an approved permission is real trust — requests
-without a stated reason will be sent back.
--->
+<!-- Every entry in `permissions` and why it is needed; say which are new. Write "none" if empty. -->
 
 none
 
 ## Compatibility
 
-<!--
-For updates to an existing plugin: does this remove or rename any contributed
-type, or remove a pin? Those break saved graphs and require a major version bump.
--->
+<!-- Does this remove or rename any contributed type, or remove a pin? Those require a major version bump. -->

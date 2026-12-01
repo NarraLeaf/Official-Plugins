@@ -1,84 +1,46 @@
-# NarraLeaf Plugins
+# NarraLeaf Official Plugins
 
-The official plugin registry for [NarraLeaf Studio](https://github.com/NarraLeaf/NarraLeaf-Studio).
+Source of the official NarraLeaf Studio plugins — the `narraleaf.*` ids.
 
-Every plugin listed here is reviewed and published by the NarraLeaf team. Each one lives in its own directory under [`plugins/`](plugins/), resolves its own dependencies, and is released independently by pushing a git tag. [`index.json`](index.json) is the generated, machine-readable index a future in-Studio browser will fetch.
+| Plugin | Directory |
+| ------ | --------- |
+| `narraleaf.auto-highlight` | [`plugins/narraleaf.auto-highlight`](plugins/narraleaf.auto-highlight) |
+| `narraleaf.performance-inspector` | [`plugins/narraleaf.performance-inspector`](plugins/narraleaf.performance-inspector) |
+| `narraleaf.steam-achievements` | [`plugins/narraleaf.steam-achievements`](plugins/narraleaf.steam-achievements) |
 
-[简体中文](README.zh-CN.md)
+Studio's plugin store lists them through the registry, [NarraLeaf/Plugins](https://github.com/NarraLeaf/Plugins), which reviews each release and republishes its zip. History before the move is kept here; it was developed in NarraLeaf/Plugins until the registry stopped holding sources.
 
-## Install a plugin
+## Working on a plugin
 
-1. Download the plugin's `.zip` from its [release](https://github.com/NarraLeaf/Plugins/releases) and unzip it — you get one folder containing `manifest.json`.
-2. In Studio: **Launcher → Plugins → Install from folder**, and select that folder.
-
-Full walkthrough: **[Install a plugin](https://narraleaf.com/docs/studio/plugin/install-plugin)**.
-
-> **Plugins are not sandboxed.** A plugin runs with the privileges its manifest declares, and Studio prompts you for them at install time. Read the `permissions` field before installing anything — including from here.
-
-## Write a plugin
-
-Copy the [`template/`](template/) directory to start, then follow the guides on the documentation site:
-
-- **[Make a plugin](https://narraleaf.com/docs/studio/plugin/create-first-plugin)** — from an empty folder to an installed plugin.
-- **[API reference](https://narraleaf.com/docs/studio/plugin/api-reference)** — the studio and runtime surfaces, method by method.
-- **[Plugin overview](https://narraleaf.com/docs/studio/plugin)** — the two entry targets and how the pieces fit.
+Each plugin resolves its own dependencies — there is no workspace:
 
 ```bash
-cp -r template plugins/yourname.your-plugin
-cd plugins/yourname.your-plugin
-corepack enable
-yarn install
-yarn build
+cd plugins/<plugin-id>
+corepack enable && yarn install && yarn typecheck && yarn build
+cd ../..
+node scripts/validate.mjs <plugin-id>        # port of Studio's manifest validator
+node scripts/package-plugin.mjs <plugin-id>  # build + zip to .out/
 ```
 
-Validate and package locally before opening a pull request:
+Pull requests target `master`.
 
-```bash
-node scripts/validate.mjs yourname.your-plugin       # port of Studio's manifest validator
-node scripts/generate-index.mjs                      # regenerate index.json
-node scripts/package-plugin.mjs yourname.your-plugin # build + zip to .out/
-```
+## Releasing
 
-## Contributing
-
-Full details in [CONTRIBUTING.md](CONTRIBUTING.md). The short version:
-
-1. Branch from `develop`.
-2. Add or change a plugin under `plugins/`.
-3. Run `node scripts/generate-index.mjs` and commit the result.
-4. Open a pull request against `develop`.
-
-| Branch    | Purpose                                             |
-| --------- | --------------------------------------------------- |
-| `master`  | Released state. Every release tag is cut from here. |
-| `develop` | Integration branch. All pull requests target this.  |
-
-Releases are per-plugin: bump `version` in `manifest.json` and `package.json`, regenerate `index.json`, merge to `master`, and push the tag (`git tag narraleaf.example@1.0.0`). The release workflow refuses to publish if the tag, manifest, and index disagree.
-
-## Releasing (maintainers)
-
-Releases are per-plugin and are triggered by **pushing a `<plugin-id>@<version>` tag** — nothing else publishes. The [release workflow](.github/workflows/release.yml) refuses to publish unless the tag, the plugin's `manifest.json` version, and its `index.json` entry all agree, so the registry entry must be merged **before** you tag.
-
-1. **Merge the plugin PR into `develop`.** CI runs; nothing is published yet.
-2. **Merge `develop` into `master`** — `master` only advances through release merges, so this is a merge commit (a fast-forward won't apply once `master` carries release-merge history). Open a PR from `develop` to `master` and merge it, or locally:
+1. Bump `version` in the plugin's `manifest.json` **and** `package.json`, and merge to `master`.
+2. Tag and push the tag — the push is what publishes:
 
    ```bash
-   git checkout master && git pull
-   git merge origin/develop        # creates the release merge commit
-   git push origin master
+   git tag <plugin-id>@<version>          # e.g. narraleaf.steam-achievements@0.5.0
+   git push origin <plugin-id>@<version>
    ```
 
-3. **Tag on `master`, then push the tag** — the push is what publishes:
+   The [release workflow](.github/workflows/release.yml) validates, builds (including native sidecars on each platform's runner), and attaches `<plugin-id>-<version>.zip` to a release of this repository.
+3. **Registration.** With the `REGISTRY_TOKEN` secret set (a token that can push branches to and open pull requests on NarraLeaf/Plugins), the workflow opens the registration pull request there by itself, taking the store listing from the plugin's `package.json`. Without it, the run's summary gives the `register.mjs` command to run in a checkout of NarraLeaf/Plugins. The version reaches Studio's store once that pull request is merged.
 
-   ```bash
-   git tag <plugin-id>@<version>          # e.g. narraleaf.example@1.0.0
-   git push origin <plugin-id>@<version>  # a local tag alone does nothing
-   ```
+## Keeping the validator honest
 
-4. **Watch it publish:** `gh run watch --workflow Release`. The workflow validates, builds, packages, and attaches `<plugin-id>-<version>.zip` to a GitHub Release. Its download URL is deterministic — `index.json` already points at it.
-
-Updating an existing plugin is the same loop: bump `version` in **both** `manifest.json` and `package.json`, run `node scripts/generate-index.mjs`, merge, then tag the new `<plugin-id>@<version>`.
+`scripts/lib/plugins.mjs` is a copy of the registry's port of Studio's manifest validator. It gates releases here; the registry's copy is authoritative and checks every registration again, so a drift shows up as a refused registration rather than a broken install. Keep it in step with NarraLeaf/Plugins.
 
 ## License
 
-The registry tooling is [MPL-2.0](LICENSE), matching NarraLeaf Studio. **Each plugin declares its own license** in its `package.json`; check the plugin before you depend on it.
+The tooling is [MPL-2.0](LICENSE). Each plugin declares its own license in its `package.json`.

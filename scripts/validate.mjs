@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Validate every plugin under plugins/ (and the starter under template/).
+ * Validate every plugin under plugins/.
  *
  * Checks each manifest against a port of Studio's own validator, so a plugin
  * that passes here is one Studio will accept at install time.

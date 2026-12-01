@@ -1,8 +1,12 @@
 name: Release
 
 # Tags are the release mechanism: pushing `<plugin-id>@<version>` publishes
-# exactly that plugin at exactly that version. Every other plugin is untouched,
-# so plugins version independently in one repository.
+# exactly that plugin at exactly that version as a release of this repository.
+# Every other plugin is untouched, so plugins version independently.
+#
+# Studio's store lists a release only once it is registered in NarraLeaf/Plugins.
+# With the REGISTRY_TOKEN secret set, the `register` job opens that pull request;
+# without it, the job summary gives the command to run by hand.
 on:
   push:
     tags:
@@ -63,17 +67,7 @@ jobs:
               console.error('Tag version ' + version + ' != manifest.json version ' + manifest.version);
               process.exit(1);
             }
-            const index = JSON.parse(fs.readFileSync('index.json', 'utf-8'));
-            const entry = index.plugins.find(p => p.id === id);
-            if (!entry) {
-              console.error(id + ' is not listed in index.json — merge the registry entry before tagging');
-              process.exit(1);
-            }
-            if (entry.version !== version) {
-              console.error('index.json lists ' + id + '@' + entry.version + ' — regenerate and merge it before tagging');
-              process.exit(1);
-            }
-            console.log('Tag, manifest and index.json all agree on ' + id + '@' + version);
+            console.log('Tag and manifest agree on ' + id + '@' + version);
           "
         env:
           ID: ${{ steps.tag.outputs.id }}
@@ -208,14 +202,79 @@ jobs:
             **Launcher → Plugins → Install from folder** and select the unzipped
             `${{ needs.prepare.outputs.id }}` folder.
 
-            Source: [`plugins/${{ needs.prepare.outputs.id }}`](https://github.com/NarraLeaf/Plugins/tree/${{ github.ref_name }}/plugins/${{ needs.prepare.outputs.id }})
+            Source: [`plugins/${{ needs.prepare.outputs.id }}`](https://github.com/NarraLeaf/Official-Plugins/tree/${{ github.ref_name }}/plugins/${{ needs.prepare.outputs.id }})
 
-  # The GitCode copy, which Studio's plugin store reads where GitHub is out of reach. Called rather
-  # than left to the `release` event: a release published with this workflow's token raises no event
-  # for other workflows. See mirror-gitcode.yml.
-  mirror:
-    name: Mirror to GitCode
-    needs: release
-    uses: ./.github/workflows/mirror-gitcode.yml
-    secrets:
-      GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+  # Lists the release in Studio's store: a registration pull request to
+  # NarraLeaf/Plugins, which reviews the zip and republishes it there. Needs the
+  # REGISTRY_TOKEN secret - a token that can push branches to and open pull
+  # requests on NarraLeaf/Plugins. Without it, the summary says what to run.
+  register:
+    name: Register ${{ github.ref_name }}
+    needs: [prepare, release]
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      ID: ${{ needs.prepare.outputs.id }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ZIP_URL: https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.id }}%40${{ needs.prepare.outputs.version }}/${{ needs.prepare.outputs.asset }}
+    steps:
+      - name: Say what to run by hand
+        if: env.REGISTRY_TOKEN == ''
+        run: |
+          {
+            echo "## Register ${ID}@${VERSION} in the plugin store"
+            echo
+            echo "REGISTRY_TOKEN is not set, so no pull request was opened. In a checkout of NarraLeaf/Plugins (master):"
+            echo
+            echo '```bash'
+            echo "node scripts/register.mjs ${ZIP_URL} --from-package <Official-Plugins checkout>/plugins/${ID}/package.json"
+            echo '```'
+            echo
+            echo "Then commit plugins/${ID}/ and index.json and open a pull request to master."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The plugin's package.json at the tag carries the store listing: licence,
+      # categories, keywords and localized text.
+      - uses: actions/checkout@v5
+        if: env.REGISTRY_TOKEN != ''
+        with:
+          path: source
+          persist-credentials: false
+
+      - uses: actions/checkout@v5
+        if: env.REGISTRY_TOKEN != ''
+        with:
+          repository: NarraLeaf/Plugins
+          ref: master
+          path: registry
+          token: ${{ secrets.REGISTRY_TOKEN }}
+
+      - uses: actions/setup-node@v5
+        if: env.REGISTRY_TOKEN != ''
+        with:
+          node-version: 22
+
+      - name: Open the registration pull request
+        if: env.REGISTRY_TOKEN != ''
+        working-directory: registry
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          branch="register/${ID}-${VERSION}"
+          node scripts/register.mjs "$ZIP_URL" --from-package "../source/plugins/${ID}/package.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "plugins/${ID}" index.json
+          git commit -m "register: ${ID} ${VERSION}"
+          git push origin "$branch"
+          gh pr create --repo NarraLeaf/Plugins --base master --head "$branch" \
+            --title "Register ${ID} ${VERSION}" \
+            --body "Opened by the release of [${ID}@${VERSION}](https://github.com/${{ github.repository }}/releases/tag/${ID}%40${VERSION}) in ${{ github.repository }}.
+
+          Source: https://github.com/${{ github.repository }}/tree/${ID}%40${VERSION}/plugins/${ID}
+          Package: ${ZIP_URL}
+
+          Fill in the permissions and compatibility notes from the pull request template before merging."

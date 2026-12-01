@@ -23,9 +23,9 @@ export const pluginsDir = path.join(repoRoot, "plugins");
 export const templateDir = path.join(repoRoot, "template");
 export const indexPath = path.join(repoRoot, "index.json");
 
-export const REPOSITORY_URL = "https://github.com/NarraLeaf/Plugins";
+export const REPOSITORY_URL = "https://github.com/NarraLeaf/Official-Plugins";
 /** Where the same repository serves raw file bytes. Must stay in step with REPOSITORY_URL. */
-export const RAW_CONTENT_URL = "https://raw.githubusercontent.com/NarraLeaf/Plugins";
+export const RAW_CONTENT_URL = "https://raw.githubusercontent.com/NarraLeaf/Official-Plugins";
 export const INDEX_FORMAT_VERSION = 1;
 
 /** Studio only understands manifestVersion 2. v1 is hard-rejected at install. */
