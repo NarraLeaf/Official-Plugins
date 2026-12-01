@@ -35,7 +35,7 @@ Pull requests target `master`.
    ```
 
    The [release workflow](.github/workflows/release.yml) validates, builds (including native sidecars on each platform's runner), and attaches `<plugin-id>-<version>.zip` to a release of this repository.
-3. **Registration.** With the `REGISTRY_TOKEN` secret set (a token that can push branches to and open pull requests on NarraLeaf/Plugins), the workflow opens the registration pull request there by itself, taking the store listing from the plugin's `package.json`. Without it, the run's summary gives the `register.mjs` command to run in a checkout of NarraLeaf/Plugins. The version reaches Studio's store once that pull request is merged.
+3. **Registration.** With the `REGISTRY_TOKEN` secret set (a token that can push branches to and open pull requests on NarraLeaf/Plugins), the workflow opens the registration pull request there by itself, taking the store listing from the plugin's `package.json`, and sets it to auto-merge: once the registry's `Registry` check has compared the zip with the registration, GitHub merges it and the registry republishes the zip. Nobody needs to click — the code was reviewed here. Without the secret, the run's summary gives the `register.mjs` command to run in a checkout of NarraLeaf/Plugins.
 
 ## Keeping the validator honest
 

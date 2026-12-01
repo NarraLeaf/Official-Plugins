@@ -5,8 +5,10 @@ name: Release
 # Every other plugin is untouched, so plugins version independently.
 #
 # Studio's store lists a release only once it is registered in NarraLeaf/Plugins.
-# With the REGISTRY_TOKEN secret set, the `register` job opens that pull request;
-# without it, the job summary gives the command to run by hand.
+# With the REGISTRY_TOKEN secret set, the `register` job opens that pull request
+# and sets it to merge itself once the registry's CI passes - the code was
+# reviewed here, so no one needs to click. Without the secret, the job summary
+# gives the command to run by hand.
 on:
   push:
     tags:
@@ -205,9 +207,12 @@ jobs:
             Source: [`plugins/${{ needs.prepare.outputs.id }}`](https://github.com/NarraLeaf/Official-Plugins/tree/${{ github.ref_name }}/plugins/${{ needs.prepare.outputs.id }})
 
   # Lists the release in Studio's store: a registration pull request to
-  # NarraLeaf/Plugins, which reviews the zip and republishes it there. Needs the
-  # REGISTRY_TOKEN secret - a token that can push branches to and open pull
-  # requests on NarraLeaf/Plugins. Without it, the summary says what to run.
+  # NarraLeaf/Plugins, set to auto-merge. The registry's required `Registry`
+  # check downloads the zip and compares it with the registration; only then
+  # does GitHub merge, and the merge (made with this token, so it raises push
+  # events) runs the registry's publish workflow. Needs the REGISTRY_TOKEN
+  # secret - a token with Contents and Pull requests write on NarraLeaf/Plugins.
+  # Without it, the summary says what to run.
   register:
     name: Register ${{ github.ref_name }}
     needs: [prepare, release]
@@ -277,4 +282,11 @@ jobs:
           Source: https://github.com/${{ github.repository }}/tree/${ID}%40${VERSION}/plugins/${ID}
           Package: ${ZIP_URL}
 
-          Fill in the permissions and compatibility notes from the pull request template before merging."
+          Official plugin: the code was reviewed in ${{ github.repository }}. This pull request merges itself once the registry's checks pass."
+          gh pr merge "$branch" --repo NarraLeaf/Plugins --auto --merge
+          {
+            echo "## Registered ${ID}@${VERSION}"
+            echo
+            echo "Opened a registration pull request in NarraLeaf/Plugins, set to merge once its checks pass:"
+            echo "https://github.com/NarraLeaf/Plugins/pulls?q=head%3A${branch}"
+          } >> "$GITHUB_STEP_SUMMARY"
