@@ -151,31 +151,16 @@ function vsFind(tool) {
  */
 const NOT_FOUND = Symbol("steam sdk library not found");
 
+/**
+ * The SDK library, from the steamworks-sys crate downloaded as a .crate: the
+ * only copy that exists before cargo runs. It is unpacked into target/steam-sdk
+ * because cargo fetch downloads a crate without unpacking it.
+ *
+ * Not OUT_DIR. An older steamworks-sys copied the library there and 0.13
+ * stopped, so depending on that convenience broke the 0.5.0 release on all
+ * three platforms; the crate always carries the library.
+ */
 function findVendoredLib() {
-    if (process.env.STEAM_SDK_LOCATION) {
-        return path.join(process.env.STEAM_SDK_LOCATION, "redistributable_bin", host.sdkLib);
-    }
-    const cargoHome = process.env.CARGO_HOME ?? path.join(process.env.HOME ?? "", ".cargo");
-    const registryRoot = path.join(cargoHome, "registry", "src");
-    if (!fs.existsSync(registryRoot)) {
-        return NOT_FOUND;
-    }
-    for (const registry of fs.readdirSync(registryRoot)) {
-        for (const crate of fs.readdirSync(path.join(registryRoot, registry))) {
-            const candidate = path.join(
-                registryRoot, registry, crate,
-                "lib", "steam", "redistributable_bin", host.sdkLib,
-            );
-            if (crate.startsWith("steamworks-sys-") && fs.existsSync(candidate)) {
-                return candidate;
-            }
-        }
-    }
-    return NOT_FOUND;
-}
-
-/** The SDK library inside the steamworks-sys crate downloaded as a .crate, unpacked here. */
-function sdkLibFromCrate() {
     const home = process.env.CARGO_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? "", ".cargo");
     const cache = path.join(home, "registry", "cache");
     if (!fs.existsSync(cache)) {
@@ -222,11 +207,6 @@ if (process.platform === "win32") {
         console.log("> cargo fetch (the Steam SDK arrives with steamworks-sys)");
         execFileSync("cargo", ["fetch", "--target", host.targets[0]], { cwd: sidecarDir, stdio: "inherit" });
         sdkLib = findVendoredLib();
-        if (sdkLib === NOT_FOUND) {
-            // cargo fetch downloads the crate but does not unpack it, and the
-            // library only exists inside the crate, so it is unpacked here.
-            sdkLib = sdkLibFromCrate();
-        }
     }
     if (sdkLib === NOT_FOUND) {
         console.error("The Steam SDK is not in the cargo registry, even after `cargo fetch`.");
@@ -266,7 +246,7 @@ const vendored = findVendoredLib();
 if (vendored === NOT_FOUND || !fs.existsSync(vendored)) {
     console.error(
         `Built the binary but could not find ${host.libs.join(" or ")} in the Steam SDK.\n` +
-        `Looked in the steamworks-sys crate's lib/steam/redistributable_bin/${host.sdkLib} under the cargo registry.\n` +
+        `Looked for ${host.sdkLib} in the steamworks-sys .crate that cargo downloaded.\n` +
         "Without it the sidecar cannot load Steam on a player's machine.",
     );
     process.exit(1);
