@@ -5,12 +5,10 @@
  *
  * Building needs no Valve partner account: `steamworks-sys` vendors the SDK
  * under its own `lib/steam/` and its build script falls back to that whenever
- * `STEAM_SDK_LOCATION` is unset. It used to copy the right shared library for
- * the target into OUT_DIR as well, and this script took it from there; 0.13
- * stopped doing that (its build.rs only warns, then links against the SDK by
- * name). A convenience copy is not something to depend on, so the library is
- * taken from the SDK itself — see findVendoredLib — and the build no longer
- * cares which steamworks-sys is resolved.
+ * `STEAM_SDK_LOCATION` is unset. That SDK is also where the shared library
+ * comes from (see findVendoredLib): it used to be read from OUT_DIR, where the
+ * crate copied it up to 0.12, and relying on that copy broke the 0.5.0 release
+ * on all three platforms.
  *
  * Host platform only, deliberately. A Windows host cannot set the executable bit
  * on a macOS or Linux artifact (NTFS has none) and would package something no
@@ -34,7 +32,8 @@ const profile = debug ? "debug" : "release";
 
 /**
  * What each host produces. `libs` are the shared-library names the Steam SDK
- * uses there; the first one found in OUT_DIR is the one that ships.
+ * uses there; `sdkLib` is where the SDK keeps the one for this target, below
+ * `redistributable_bin/`.
  */
 const HOSTS = {
     win32: {
@@ -86,7 +85,67 @@ function cargo(args, extraEnv = {}) {
     });
 }
 
+/**
+ * Windows only: the import library steamworks-sys links against.
+ *
+ * Its build.rs links `steam_api`, and the SDK it vendors carries
+ * `steam_api.lib` only for 32-bit; 64-bit has the DLL and no import library,
+ * which is why 0.3 released and 0.5 did not. Written from the DLL that ships,
+ * so its exports are exactly that DLL's, and into the SDK so the crate's own
+ * link directory finds it.
+ */
+function makeImportLibrary(sdkLibPath) {
+    const sdk = path.dirname(sdkLibPath);
+    const dll = path.join(sdk, "win64", "steam_api64.dll");
+    if (!fs.existsSync(dll)) {
+        throw new Error(`No steam_api64.dll in the vendored SDK at ${sdk}.`);
+    }
+    const libTool = vsFind("lib.exe");
+    const dumpbin = path.join(path.dirname(libTool), "dumpbin.exe");
+    const exports = execFileSync(dumpbin, ["/exports", dll], { encoding: "utf-8" })
+        .split(/\r?\n/)
+        .slice(19)
+        .map(line => line.trim().split(/\s+/)[3])
+        .filter(name => Boolean(name) && !name.startsWith("["));
+    if (exports.length === 0) {
+        throw new Error(`dumpbin listed no exports in ${dll}.`);
+    }
+    const def = path.join(sidecarDir, "target", "steam_api64.def");
+    fs.writeFileSync(def, `LIBRARY steam_api64.dll\nEXPORTS\n${exports.join("\n")}\n`);
+    console.log(`> lib /def (${exports.length} exports)`);
+    execFileSync(libTool, ["/def:" + def, "/machine:x64", "/out:" + path.join(sdk, "steam_api.lib")], { stdio: "inherit" });
+    fs.rmSync(def);
+}
+
+/** One tool from the Visual Studio C++ toolset, asked of vswhere. */
+function vsFind(tool) {
+    const vswhere = path.join(
+        process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
+        "Microsoft Visual Studio", "Installer", "vswhere.exe",
+    );
+    const found = execFileSync(vswhere, [
+        "-latest", "-products", "*",
+        "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        "-find", `VC/Tools/MSVC/*/bin/Hostx64/x64/${tool}`,
+    ], { encoding: "utf-8" }).trim().split(/\r?\n/)[0];
+    if (!found) {
+        throw new Error(`No ${tool} from Visual Studio; install the C++ build tools workload.`);
+    }
+    return found;
+}
+
+
 const env = host.rustflags ? { RUSTFLAGS: host.rustflags } : {};
+if (process.platform === "win32") {
+    // See makeImportLibrary: steamworks-sys links steam_api.lib, and the SDK
+    // only carries that for 32-bit. Clear both caches, since the import library
+    // has to exist before the first link of steamworks-sys in a fresh target.
+    for (const target of host.targets) {
+        execFileSync("cargo", ["clean", "-p", "steamworks-sys", "--target", target], { cwd: sidecarDir, stdio: "inherit" });
+        fs.rmSync(path.join(sidecarDir, "target", target, profile, "build"), { recursive: true, force: true });
+    }
+    makeImportLibrary(findVendoredLib());
+}
 for (const target of host.targets) {
     cargo(["build", ...(debug ? [] : ["--release"]), "--target", target], env);
 }
@@ -161,7 +220,7 @@ function findVendoredLib() {
 }
 
 const vendored = findVendoredLib();
-if (!vendored) {
+if (!vendored || !fs.existsSync(vendored)) {
     console.error(
         `Built the binary but could not find ${host.libs.join(" or ")} in the Steam SDK.\n` +
         `Looked in steamworks-sys-${pinnedSysVersion()}/lib/steam/redistributable_bin/${host.sdkLib} of the cargo registry.\n` +
