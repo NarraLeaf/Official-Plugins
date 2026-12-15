@@ -188,6 +188,7 @@ function findVendoredLib() {
                 console.log(`> no ${host.sdkLib} in ${file}`);
                 return NOT_FOUND;
             }
+            return lib;
         }
     }
     return NOT_FOUND;
