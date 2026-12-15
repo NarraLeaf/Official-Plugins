@@ -135,16 +135,70 @@ function vsFind(tool) {
 }
 
 
+/**
+ * The steamworks-sys version Cargo.lock pins: its crate directory in the cargo
+ * registry is named after it, registry hash and all.
+ */
+function pinnedSysVersion() {
+    const lock = fs.readFileSync(path.join(sidecarDir, "Cargo.lock"), "utf-8");
+    const block = lock.split("[[package]]").find(entry => /^name = "steamworks-sys"$/m.test(entry));
+    const version = block?.match(/^version = "([^"]+)"$/m)?.[1];
+    if (!version) {
+        throw new Error("Cargo.lock has no steamworks-sys package; cannot locate the vendored Steam SDK.");
+    }
+    return version;
+}
+
+/**
+ * The Steam SDK library the binary was linked against: the copy steamworks-sys
+ * vendored in its crate, which it uses when STEAM_SDK_LOCATION is unset - the
+ * case this build runs in.
+ *
+ * Not OUT_DIR. An older steamworks-sys copied the library there and 0.13
+ * stopped, so depending on that convenience broke the 0.5.0 release on all
+ * three platforms; the crate always carries the library.
+ */
+const NOT_FOUND = Symbol("steam sdk library not found");
+
+function findVendoredLib() {
+    if (process.env.STEAM_SDK_LOCATION) {
+        return path.join(process.env.STEAM_SDK_LOCATION, "redistributable_bin", host.sdkLib);
+    }
+    const version = pinnedSysVersion();
+    const cargoHome = process.env.CARGO_HOME ?? path.join(process.env.HOME ?? "", ".cargo");
+    const registryRoot = path.join(cargoHome, "registry", "src");
+    if (!fs.existsSync(registryRoot)) {
+        return NOT_FOUND;
+    }
+    for (const registry of fs.readdirSync(registryRoot)) {
+        const candidate = path.join(
+            registryRoot, registry, `steamworks-sys-${version}`,
+            "lib", "steam", "redistributable_bin", host.sdkLib,
+        );
+        if (fs.existsSync(candidate)) {
+            return candidate;
+        }
+    }
+    return NOT_FOUND;
+}
+
 const env = host.rustflags ? { RUSTFLAGS: host.rustflags } : {};
+
 if (process.platform === "win32") {
     // See makeImportLibrary: steamworks-sys links steam_api.lib, and the SDK
-    // only carries that for 32-bit. Clear both caches, since the import library
-    // has to exist before the first link of steamworks-sys in a fresh target.
+    // only carries that for 32-bit. Its build script has to run again after the
+    // import library is written, so both of its caches go in a fresh target.
+    // Not `cargo clean -p`: on a cold cache that pulls the index down again
+    // before there is anything to clean.
     for (const target of host.targets) {
-        execFileSync("cargo", ["clean", "-p", "steamworks-sys", "--target", target], { cwd: sidecarDir, stdio: "inherit" });
         fs.rmSync(path.join(sidecarDir, "target", target, profile, "build"), { recursive: true, force: true });
     }
-    makeImportLibrary(findVendoredLib());
+    const sdkLib = findVendoredLib();
+    if (sdkLib === NOT_FOUND) {
+        console.error("The Steam SDK is not in the cargo registry; run `cargo fetch` first.");
+        process.exit(1);
+    }
+    makeImportLibrary(sdkLib);
 }
 for (const target of host.targets) {
     cargo(["build", ...(debug ? [] : ["--release"]), "--target", target], env);
@@ -174,53 +228,8 @@ if (process.platform !== "win32") {
     fs.chmodSync(outBinary, 0o755);
 }
 
-/**
- * The steamworks-sys version Cargo.lock pins: its crate directory in the cargo
- * registry is named after it, registry hash and all.
- */
-function pinnedSysVersion() {
-    const lock = fs.readFileSync(path.join(sidecarDir, "Cargo.lock"), "utf-8");
-    const block = lock.split("[[package]]").find(entry => /^name = "steamworks-sys"$/m.test(entry));
-    const version = block?.match(/^version = "([^"]+)"$/m)?.[1];
-    if (!version) {
-        throw new Error("Cargo.lock has no steamworks-sys package; cannot locate the vendored Steam SDK.");
-    }
-    return version;
-}
-
-/**
- * The Steam SDK library the binary was linked against: the copy steamworks-sys
- * vendored in its crate, which it uses when STEAM_SDK_LOCATION is unset - the
- * case this build runs in.
- *
- * Not OUT_DIR. An older steamworks-sys copied the library there and 0.13
- * stopped, so depending on that convenience broke the 0.5.0 release on all
- * three platforms; the crate always carries the library.
- */
-function findVendoredLib() {
-    if (process.env.STEAM_SDK_LOCATION) {
-        return path.join(process.env.STEAM_SDK_LOCATION, "redistributable_bin", host.sdkLib);
-    }
-    const version = pinnedSysVersion();
-    const cargoHome = process.env.CARGO_HOME ?? path.join(process.env.HOME ?? "", ".cargo");
-    const registryRoot = path.join(cargoHome, "registry", "src");
-    if (!fs.existsSync(registryRoot)) {
-        return null;
-    }
-    for (const registry of fs.readdirSync(registryRoot)) {
-        const candidate = path.join(
-            registryRoot, registry, `steamworks-sys-${version}`,
-            "lib", "steam", "redistributable_bin", host.sdkLib,
-        );
-        if (fs.existsSync(candidate)) {
-            return candidate;
-        }
-    }
-    return null;
-}
-
 const vendored = findVendoredLib();
-if (!vendored || !fs.existsSync(vendored)) {
+if (vendored === NOT_FOUND || !fs.existsSync(vendored)) {
     console.error(
         `Built the binary but could not find ${host.libs.join(" or ")} in the Steam SDK.\n` +
         `Looked in steamworks-sys-${pinnedSysVersion()}/lib/steam/redistributable_bin/${host.sdkLib} of the cargo registry.\n` +
