@@ -5,9 +5,12 @@
  *
  * Building needs no Valve partner account: `steamworks-sys` vendors the SDK
  * under its own `lib/steam/` and its build script falls back to that whenever
- * `STEAM_SDK_LOCATION` is unset. It also copies the right shared library for the
- * target into OUT_DIR, which is where this script takes it from — so the bytes
- * that ship are the same ones the binary was linked against.
+ * `STEAM_SDK_LOCATION` is unset. It used to copy the right shared library for
+ * the target into OUT_DIR as well, and this script took it from there; 0.13
+ * stopped doing that (its build.rs only warns, then links against the SDK by
+ * name). A convenience copy is not something to depend on, so the library is
+ * taken from the SDK itself — see findVendoredLib — and the build no longer
+ * cares which steamworks-sys is resolved.
  *
  * Host platform only, deliberately. A Windows host cannot set the executable bit
  * on a macOS or Linux artifact (NTFS has none) and would package something no
@@ -39,6 +42,8 @@ const HOSTS = {
         targets: ["x86_64-pc-windows-msvc"],
         binary: "nl-steam-bridge.exe",
         libs: ["steam_api64.dll"],
+        // Where the SDK keeps it, below redistributable_bin/.
+        sdkLib: "win64/steam_api64.dll",
         // Windows searches the executable's own directory first, so the DLL
         // beside it is found with no link-time help.
         rustflags: null,
@@ -48,6 +53,7 @@ const HOSTS = {
         targets: ["x86_64-unknown-linux-gnu"],
         binary: "nl-steam-bridge",
         libs: ["libsteam_api.so"],
+        sdkLib: "linux64/libsteam_api.so",
         // Without an $ORIGIN rpath the binary loads on the build machine (where
         // the SDK sits on the library path) and fails on every player's.
         rustflags: "-C link-arg=-Wl,-rpath,$ORIGIN",
@@ -57,6 +63,7 @@ const HOSTS = {
         targets: ["aarch64-apple-darwin", "x86_64-apple-darwin"],
         binary: "nl-steam-bridge",
         libs: ["libsteam_api.dylib"],
+        sdkLib: "osx/libsteam_api.dylib",
         rustflags: "-C link-arg=-Wl,-rpath,@executable_path",
     },
 };
@@ -109,25 +116,45 @@ if (process.platform !== "win32") {
 }
 
 /**
- * Find the shared library steamworks-sys copied next to its build output. Its
- * directory name carries a hash, so it is searched for rather than named.
+ * The steamworks-sys version Cargo.lock pins: its crate directory in the cargo
+ * registry is named after it, registry hash and all.
+ */
+function pinnedSysVersion() {
+    const lock = fs.readFileSync(path.join(sidecarDir, "Cargo.lock"), "utf-8");
+    const block = lock.split("[[package]]").find(entry => /^name = "steamworks-sys"$/m.test(entry));
+    const version = block?.match(/^version = "([^"]+)"$/m)?.[1];
+    if (!version) {
+        throw new Error("Cargo.lock has no steamworks-sys package; cannot locate the vendored Steam SDK.");
+    }
+    return version;
+}
+
+/**
+ * The Steam SDK library the binary was linked against: the copy steamworks-sys
+ * vendored in its crate, which it uses when STEAM_SDK_LOCATION is unset - the
+ * case this build runs in.
+ *
+ * Not OUT_DIR. An older steamworks-sys copied the library there and 0.13
+ * stopped, so depending on that convenience broke the 0.5.0 release on all
+ * three platforms; the crate always carries the library.
  */
 function findVendoredLib() {
-    const roots = host.targets.map(target => path.join(sidecarDir, "target", target, profile, "build"));
-    for (const root of roots) {
-        if (!fs.existsSync(root)) {
-            continue;
-        }
-        for (const entry of fs.readdirSync(root)) {
-            if (!entry.startsWith("steamworks-sys-")) {
-                continue;
-            }
-            for (const lib of host.libs) {
-                const candidate = path.join(root, entry, "out", lib);
-                if (fs.existsSync(candidate)) {
-                    return candidate;
-                }
-            }
+    if (process.env.STEAM_SDK_LOCATION) {
+        return path.join(process.env.STEAM_SDK_LOCATION, "redistributable_bin", host.sdkLib);
+    }
+    const version = pinnedSysVersion();
+    const cargoHome = process.env.CARGO_HOME ?? path.join(process.env.HOME ?? "", ".cargo");
+    const registryRoot = path.join(cargoHome, "registry", "src");
+    if (!fs.existsSync(registryRoot)) {
+        return null;
+    }
+    for (const registry of fs.readdirSync(registryRoot)) {
+        const candidate = path.join(
+            registryRoot, registry, `steamworks-sys-${version}`,
+            "lib", "steam", "redistributable_bin", host.sdkLib,
+        );
+        if (fs.existsSync(candidate)) {
+            return candidate;
         }
     }
     return null;
@@ -136,8 +163,9 @@ function findVendoredLib() {
 const vendored = findVendoredLib();
 if (!vendored) {
     console.error(
-        `Built the binary but could not find ${host.libs.join(" or ")} in cargo's build output.\n` +
-        "steamworks-sys copies it into OUT_DIR; without it the sidecar cannot load Steam on a player's machine.",
+        `Built the binary but could not find ${host.libs.join(" or ")} in the Steam SDK.\n` +
+        `Looked in steamworks-sys-${pinnedSysVersion()}/lib/steam/redistributable_bin/${host.sdkLib} of the cargo registry.\n` +
+        "Without it the sidecar cannot load Steam on a player's machine.",
     );
     process.exit(1);
 }
