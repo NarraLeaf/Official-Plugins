@@ -95,11 +95,10 @@ function cargo(args, extraEnv = {}) {
  * so its exports are exactly that DLL's, and into the SDK so the crate's own
  * link directory finds it.
  */
-function makeImportLibrary(sdkLibPath) {
-    const sdk = path.dirname(sdkLibPath);
-    const dll = path.join(sdk, "win64", "steam_api64.dll");
+function makeImportLibrary(dll) {
+    const sdk = path.dirname(dll);
     if (!fs.existsSync(dll)) {
-        throw new Error(`No ${path.basename(dll)} beside ${sdk}.`);
+        throw new Error(`The SDK has no ${dll}.`);
     }
     const libTool = vsFind("lib.exe");
     const dumpbin = path.join(path.dirname(libTool), "dumpbin.exe");
