@@ -2,7 +2,7 @@
     "manifestVersion": 2,
     "id": "narraleaf.performance-inspector",
     "name": "Performance Inspector",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "A profiler that runs inside the game. Blueprint nodes start it and open its overlay - bind a key with an On Key Down head if you want one - and it reports frame rate and hitches, JavaScript heap, long tasks, every asset the run has fetched with its bytes and decode time, and what the engine's own image cache is holding against its budgets. Reports copy out as JSON or as a written summary.",
     "localized": {
         "zh": {
