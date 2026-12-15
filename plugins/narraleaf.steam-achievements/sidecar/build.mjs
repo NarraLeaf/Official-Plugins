@@ -96,9 +96,9 @@ function cargo(args, extraEnv = {}) {
  */
 function makeImportLibrary(sdkLibPath) {
     const sdk = path.dirname(sdkLibPath);
-    const dll = path.join(sdk, "win64", "steam_api64.dll");
+    const dll = sdkLibPath.replace(/\.lib$/i, "64.dll");
     if (!fs.existsSync(dll)) {
-        throw new Error(`No steam_api64.dll in the vendored SDK at ${sdk}.`);
+        throw new Error(`No ${path.basename(dll)} beside ${sdk}.`);
     }
     const libTool = vsFind("lib.exe");
     const dumpbin = path.join(path.dirname(libTool), "dumpbin.exe");
