@@ -41,8 +41,9 @@ const HOSTS = {
         targets: ["x86_64-pc-windows-msvc"],
         binary: "nl-steam-bridge.exe",
         libs: ["steam_api64.dll"],
-        // Where the SDK keeps it, below redistributable_bin/.
-        sdkLib: "win64/steam_api64.dll",
+        // The crate keeps the DLL directly in redistributable_bin/, and holds
+        // steam_api.lib only for 32-bit - see makeImportLibrary.
+        sdkLib: "steam_api64.dll",
         // Windows searches the executable's own directory first, so the DLL
         // beside it is found with no link-time help.
         rustflags: null,
