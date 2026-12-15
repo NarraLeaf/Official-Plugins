@@ -43,7 +43,7 @@ const HOSTS = {
         libs: ["steam_api64.dll"],
         // The crate keeps the DLL directly in redistributable_bin/, and holds
         // steam_api.lib only for 32-bit - see makeImportLibrary.
-        sdkLib: "steam_api64.dll",
+        sdkLib: "win64/steam_api64.dll",
         // Windows searches the executable's own directory first, so the DLL
         // beside it is found with no link-time help.
         rustflags: null,
@@ -97,7 +97,7 @@ function cargo(args, extraEnv = {}) {
  */
 function makeImportLibrary(sdkLibPath) {
     const sdk = path.dirname(sdkLibPath);
-    const dll = sdkLibPath.replace(/\.lib$/i, "64.dll");
+    const dll = path.join(sdk, "win64", "steam_api64.dll");
     if (!fs.existsSync(dll)) {
         throw new Error(`No ${path.basename(dll)} beside ${sdk}.`);
     }
