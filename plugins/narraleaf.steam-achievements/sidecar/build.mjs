@@ -184,7 +184,10 @@ function findVendoredLib() {
             console.log(`> tar -xzf ${file}`);
             execFileSync(tar, ["-xzf", path.join(dir, file), "-C", root], { stdio: "inherit" });
             const lib = path.join(root, file.slice(0, -".crate".length), "lib", "steam", "redistributable_bin", host.sdkLib);
-            return fs.existsSync(lib) ? lib : NOT_FOUND;
+            if (!fs.existsSync(lib)) {
+                console.log(`> no ${host.sdkLib} in ${file}`);
+                return NOT_FOUND;
+            }
         }
     }
     return NOT_FOUND;
