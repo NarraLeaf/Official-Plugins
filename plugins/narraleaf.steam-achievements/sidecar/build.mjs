@@ -193,9 +193,15 @@ if (process.platform === "win32") {
     for (const target of host.targets) {
         fs.rmSync(path.join(sidecarDir, "target", target, profile, "build"), { recursive: true, force: true });
     }
-    const sdkLib = findVendoredLib();
+    let sdkLib = findVendoredLib();
     if (sdkLib === NOT_FOUND) {
-        console.error("The Steam SDK is not in the cargo registry; run `cargo fetch` first.");
+        // A fresh runner has no crates yet, and the SDK travels inside one.
+        console.log("> cargo fetch (the Steam SDK arrives with steamworks-sys)");
+        execFileSync("cargo", ["fetch", "--target", host.targets[0]], { cwd: sidecarDir, stdio: "inherit" });
+        sdkLib = findVendoredLib();
+    }
+    if (sdkLib === NOT_FOUND) {
+        console.error("The Steam SDK is not in the cargo registry, even after `cargo fetch`.");
         process.exit(1);
     }
     makeImportLibrary(sdkLib);
