@@ -173,6 +173,37 @@ function findVendoredLib() {
     return NOT_FOUND;
 }
 
+/** The SDK library inside the steamworks-sys crate downloaded as a .crate, unpacked here. */
+function sdkLibFromCrate() {
+    const home = process.env.CARGO_HOME ?? path.join(process.env.HOME ?? process.env.USERPROFILE ?? "", ".cargo");
+    const cache = path.join(home, "registry", "cache");
+    if (!fs.existsSync(cache)) {
+        return NOT_FOUND;
+    }
+    for (const registry of fs.readdirSync(cache)) {
+        const dir = path.join(cache, registry);
+        if (!fs.statSync(dir).isDirectory()) {
+            continue;
+        }
+        for (const file of fs.readdirSync(dir)) {
+            if (!file.startsWith("steamworks-sys-") || !file.endsWith(".crate")) {
+                continue;
+            }
+            const root = path.join(sidecarDir, "target", "steam-sdk");
+            fs.rmSync(root, { recursive: true, force: true });
+            fs.mkdirSync(root, { recursive: true });
+            const tar = process.platform === "win32"
+                ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
+                : "tar";
+            console.log(`> tar -xzf ${file}`);
+            execFileSync(tar, ["-xzf", path.join(dir, file), "-C", root], { stdio: "inherit" });
+            const lib = path.join(root, file.slice(0, -".crate".length), "lib", "steam", "redistributable_bin", host.sdkLib);
+            return fs.existsSync(lib) ? lib : NOT_FOUND;
+        }
+    }
+    return NOT_FOUND;
+}
+
 const env = host.rustflags ? { RUSTFLAGS: host.rustflags } : {};
 
 if (process.platform === "win32") {
@@ -190,6 +221,11 @@ if (process.platform === "win32") {
         console.log("> cargo fetch (the Steam SDK arrives with steamworks-sys)");
         execFileSync("cargo", ["fetch", "--target", host.targets[0]], { cwd: sidecarDir, stdio: "inherit" });
         sdkLib = findVendoredLib();
+        if (sdkLib === NOT_FOUND) {
+            // cargo fetch downloads the crate but does not unpack it, and the
+            // library only exists inside the crate, so it is unpacked here.
+            sdkLib = sdkLibFromCrate();
+        }
     }
     if (sdkLib === NOT_FOUND) {
         console.error("The Steam SDK is not in the cargo registry, even after `cargo fetch`.");
