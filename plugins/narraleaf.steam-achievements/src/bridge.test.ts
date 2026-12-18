@@ -21,16 +21,35 @@ function fakeGame({
     steamRunning = true,
     sidecar = true,
     failUnlockOf = [] as string[],
+    overlayEnabled = true,
 } = {}) {
     const store = new Map<string, unknown>([[STORE_KEY_UNLOCKED, unlocked]]);
     const requests: { method: string; params: unknown }[] = [];
     const logs: string[] = [];
+    const eventListeners: ((method: string, params: unknown) => void)[] = [];
+    const overlay = { enabled: overlayEnabled, active: false };
     let started = 0;
     const handle = {
         async request(method: string, params?: unknown) {
             requests.push({ method, params });
             if (method === "steam.init") {
-                return { available: steamRunning, appId: steamRunning ? "480" : null, language: null };
+                return {
+                    available: steamRunning,
+                    appId: steamRunning ? "480" : null,
+                    language: null,
+                    overlayEnabled: steamRunning && overlay.enabled,
+                    overlayActive: overlay.active,
+                };
+            }
+            if (method === "overlay.status") {
+                return {
+                    available: steamRunning,
+                    enabled: steamRunning && overlay.enabled,
+                    active: overlay.active,
+                };
+            }
+            if (method === "overlay.open" && (!steamRunning || !overlay.enabled)) {
+                throw new Error("Steam Overlay is disabled for this process");
             }
             const id = (params as { id?: string } | undefined)?.id;
             if (method === "achievements.unlock" && id && failUnlockOf.includes(id)) {
@@ -39,7 +58,10 @@ function fakeGame({
             return {};
         },
         notify() {},
-        onEvent: () => () => {},
+        onEvent: (listener: (method: string, params: unknown) => void) => {
+            eventListeners.push(listener);
+            return () => undefined;
+        },
         onExit: () => () => {},
         stop: async () => {},
     };
@@ -69,6 +91,8 @@ function fakeGame({
         game: game as unknown as Parameters<Bridge["steamStatus"]>[0],
         requests,
         logs,
+        eventListeners,
+        overlay,
         started: () => started,
     };
 }
@@ -136,5 +160,35 @@ describe("the replay and a node's own write", () => {
         await fake.game.store?.set("narraleaf.steam-achievements.stats", { S: 5 });
         await bridge.connectIfUnlocked(fake.game, "480");
         expect(fake.requests.some(request => request.method === "stats.set")).toBe(false);
+    });
+});
+
+describe("Steam Overlay", () => {
+    it("refreshes overlay status and preserves callback-driven activation", async () => {
+        const fake = fakeGame();
+        const status = await bridge.steamStatus(fake.game, "480");
+        expect(status).toMatchObject({ available: true, overlayEnabled: true, overlayActive: false });
+        expect(fake.requests).toContainEqual({ method: "overlay.status", params: undefined });
+        expect(fake.eventListeners).toHaveLength(1);
+        fake.overlay.active = true;
+        fake.eventListeners[0]("overlay.changed", { active: true });
+        fake.overlay.enabled = false;
+        expect(await bridge.steamStatus(fake.game, "480")).toMatchObject({
+            overlayEnabled: false,
+            overlayActive: true,
+        });
+        expect(fake.logs).toContain("info: Steam Overlay activated.");
+    });
+
+    it("sends the requested overlay dialog", async () => {
+        const fake = fakeGame();
+        await expect(bridge.openOverlay(fake.game, "480", "friends")).resolves.toBe(true);
+        expect(fake.requests).toContainEqual({ method: "overlay.open", params: { dialog: "friends" } });
+    });
+
+    it("does not claim the overlay opened when Steam has it disabled", async () => {
+        const fake = fakeGame({ overlayEnabled: false });
+        await expect(bridge.openOverlay(fake.game, "480", "friends")).resolves.toBe(false);
+        expect(fake.requests.some(request => request.method === "overlay.open")).toBe(false);
     });
 });

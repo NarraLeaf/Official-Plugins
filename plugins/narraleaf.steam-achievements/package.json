@@ -1,8 +1,8 @@
 {
   "name": "@narraleaf-plugins/steam-achievements",
-  "version": "0.5.15",
+  "version": "0.6.0",
   "private": true,
-  "description": "Unlock Steam achievements from the story or from blueprints, and update stats from blueprints. Progress is saved on the player's device, and desktop builds send it to Steam whenever Steam is running.",
+  "description": "Unlock Steam achievements, update stats, and control the Steam Overlay from story or blueprints. Progress is saved on the player's device, and desktop builds sync with Steam whenever it is running.",
   "license": "MPL-2.0",
   "type": "module",
   "keywords": [

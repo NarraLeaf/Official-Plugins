@@ -10,9 +10,13 @@
 
 use std::ffi::CString;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 pub struct Bridge {
     client: steamworks::Client,
+    _overlay_callback: steamworks::CallbackHandle,
+    overlay_events: Arc<Mutex<Vec<bool>>>,
+    overlay_active: Arc<Mutex<bool>>,
     /// Set by any mutating call; cleared by `store`. Steam only commits
     /// achievements and stats — and only then draws its toast — on StoreStats.
     dirty: bool,
@@ -22,11 +26,19 @@ pub struct Status {
     pub available: bool,
     pub app_id: Option<String>,
     pub language: Option<String>,
+    pub overlay_enabled: bool,
+    pub overlay_active: bool,
 }
 
 impl Status {
     pub fn unavailable() -> Self {
-        Status { available: false, app_id: None, language: None }
+        Status {
+            available: false,
+            app_id: None,
+            language: None,
+            overlay_enabled: false,
+            overlay_active: false,
+        }
     }
 }
 
@@ -61,11 +73,33 @@ impl Bridge {
         // dropped the binding to match. Reads that beat the fetch home would
         // return defaults anyway — the same answer the local mirror gives, which
         // is why no node reads Steam in the first place.
-        Some(Bridge { client, dirty: false })
+        let overlay_events = Arc::new(Mutex::new(Vec::new()));
+        let overlay_active = Arc::new(Mutex::new(false));
+        let events = Arc::clone(&overlay_events);
+        let current = Arc::clone(&overlay_active);
+        let overlay_callback = client.register_callback(move |event: steamworks::GameOverlayActivated| {
+            if let Ok(mut value) = current.lock() {
+                *value = event.active;
+            }
+            if let Ok(mut pending) = events.lock() {
+                pending.push(event.active);
+            }
+        });
+        Some(Bridge {
+            client,
+            _overlay_callback: overlay_callback,
+            overlay_events,
+            overlay_active,
+            dirty: false,
+        })
     }
 
-    pub fn run_callbacks(&self) {
+    pub fn run_callbacks(&self) -> Vec<bool> {
         self.client.run_callbacks();
+        self.overlay_events
+            .lock()
+            .map(|mut pending| pending.drain(..).collect())
+            .unwrap_or_default()
     }
 
     pub fn dirty(&self) -> bool {
@@ -78,7 +112,24 @@ impl Bridge {
             app_id: Some(self.client.utils().app_id().0.to_string()),
             // Steam's own spelling ("english", "schinese"), not a BCP-47 tag.
             language: Some(self.client.apps().current_game_language().to_string()),
+            overlay_enabled: self.client.utils().is_overlay_enabled(),
+            overlay_active: self.overlay_active.lock().map(|active| *active).unwrap_or(false),
         }
+    }
+
+    pub fn open_overlay(&self, dialog: &str) -> Result<(), String> {
+        const DIALOGS: &[&str] = &[
+            "friends", "community", "players", "settings", "officialgamegroup",
+            "stats", "achievements", "friendslist",
+        ];
+        if !DIALOGS.contains(&dialog) {
+            return Err(format!("unsupported Steam overlay dialog: {dialog}"));
+        }
+        if !self.client.utils().is_overlay_enabled() {
+            return Err("Steam Overlay is disabled for this process".to_string());
+        }
+        self.client.friends().activate_game_overlay(dialog);
+        Ok(())
     }
 
     /// Does this account own the DLC, and is its content on disk.
