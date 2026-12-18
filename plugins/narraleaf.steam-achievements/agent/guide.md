@@ -78,6 +78,10 @@ graph still unlocks when the count is reached.
 `Open Store Page` and `Owns DLC` exist too. `Owns DLC` is for deciding whether to draw a purchase
 button, never for gating content the player already paid for.
 
+`Steam Overlay Status` reports live availability and activation state, and `Open Steam Overlay`
+can request Friends, Community, Players, Settings, Stats or Achievements when the player has the
+Overlay enabled. Both still depend on the built game being launched by Steam.
+
 ## The two App IDs
 
 `set_app_id` sets the project-wide one, and that is the one the Steam connection itself is opened

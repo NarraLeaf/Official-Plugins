@@ -47,7 +47,7 @@ Achievement does — the unlock is saved on the device, and Steam hears of it wh
 it is there — and the story moves on without waiting for Steam. Editing the
 achievement on a row needs Studio 1.6; the plugin requires it.
 
-**Eleven blueprint nodes**, all under the `Steam` category:
+**Thirteen blueprint nodes**, all under the `Steam` category:
 
 | Node | Local mirror | Steam |
 |---|---|---|
@@ -58,9 +58,19 @@ achievement on a row needs Studio 1.6; the plugin requires it.
 | Get Stat | **reads the mirror** | — |
 | Steam Available | — | `SteamAPI_Init` succeeded |
 | Steam Language | — | `GetCurrentGameLanguage` |
+| Steam Overlay Status | — | `IsOverlayEnabled` and the current activation state |
+| Open Steam Overlay | — | `ActivateGameOverlay` |
 | Open Store Page | — | store page in the client, else in the browser |
 | Owns DLC | — | `BIsDlcInstalled` |
 | Reset All Stats | clears the mirror | `ResetAllStats` |
+
+`Steam Overlay Status` reports whether Steam is available, whether the player has
+Overlay enabled for this process, and whether the Overlay is currently active.
+The native bridge listens for Steam's `GameOverlayActivated_t`, forwards each
+change through the sidecar event channel, and updates this state. `Open Steam
+Overlay` requests a supported Steam page such as Friends, Community, Stats or
+Achievements. Overlay injection still requires the game to be launched by Steam,
+and a separate sidecar smoke test cannot make `IsOverlayEnabled` true by itself.
 
 `Open Store Page` leaves by `Failed` with a sentence on `Error` whenever the page
 cannot be handed over — no App ID for this build, an App ID that is not a number,

@@ -107,11 +107,26 @@ export type SteamStatus = {
     available: boolean;
     appId: string | null;
     language: string | null;
+    overlayEnabled: boolean;
+    overlayActive: boolean;
 };
 
-const UNAVAILABLE: SteamStatus = { available: false, appId: null, language: null };
+type OverlayStatus = {
+    available: boolean;
+    enabled: boolean;
+    active: boolean;
+};
+
+const UNAVAILABLE: SteamStatus = {
+    available: false,
+    appId: null,
+    language: null,
+    overlayEnabled: false,
+    overlayActive: false,
+};
 
 type Handle = Awaited<ReturnType<NonNullable<Game["sidecar"]>["start"]>>;
+type Connection = { handle: Handle; status: SteamStatus };
 
 /**
  * One connection per game process, memoized.
@@ -121,7 +136,10 @@ type Handle = Awaited<ReturnType<NonNullable<Game["sidecar"]>["start"]>>;
  * stack a second, dumber retry loop on top of it — and a game that calls an
  * achievement node in a loop would spam the log with the same failure forever.
  */
-let connection: Promise<{ handle: Handle; status: SteamStatus } | null> | null = null;
+let connection: Promise<Connection | null> | null = null;
+let liveStatus: SteamStatus | null = null;
+let overlayEventVersion = 0;
+let latestOverlayActive: boolean | null = null;
 let dead = false;
 
 /**
@@ -131,7 +149,7 @@ let dead = false;
  * because the sidecar is the only half of this plugin with a filesystem and an
  * environment: see `steam::publish_app_id` in the Rust source.
  */
-function connect(game: Game, appId: string | null): Promise<{ handle: Handle; status: SteamStatus } | null> {
+function connect(game: Game, appId: string | null): Promise<Connection | null> {
     if (dead) {
         return Promise.resolve(null);
     }
@@ -150,16 +168,36 @@ function connect(game: Game, appId: string | null): Promise<{ handle: Handle; st
                 // let the mirror carry the game.
                 dead = true;
                 connection = null;
+                liveStatus = null;
                 game.log("info", `Steam bridge exited (code ${String(info.code)}); achievements stay local.`);
+            });
+            handle.onEvent((method, params) => {
+                if (method !== "overlay.changed" || !params || typeof params !== "object") {
+                    return;
+                }
+                const active = (params as { active?: unknown }).active === true;
+                overlayEventVersion += 1;
+                latestOverlayActive = active;
+                if (liveStatus) {
+                    liveStatus.overlayActive = active;
+                }
+                game.log("info", `Steam Overlay ${active ? "activated" : "deactivated"}.`);
             });
             // `steam.init` both delivers the App ID and reports the result of
             // SteamAPI_Init, so opening the connection costs one round trip.
+            const eventVersionBeforeInit = overlayEventVersion;
             const reply = await handle.request<SteamStatus>("steam.init", { appId });
+            const newerOverlayEvent = overlayEventVersion !== eventVersionBeforeInit
+                ? latestOverlayActive
+                : null;
             const status: SteamStatus = {
                 available: reply?.available === true,
                 appId: typeof reply?.appId === "string" ? reply.appId : null,
                 language: typeof reply?.language === "string" ? reply.language : null,
+                overlayEnabled: reply?.overlayEnabled === true,
+                overlayActive: newerOverlayEvent ?? reply?.overlayActive === true,
             };
+            liveStatus = status;
             // Before any node's own echo, so the first write of the session lands
             // on a Steam that already knows everything the mirror does.
             if (status.available) {
@@ -169,6 +207,7 @@ function connect(game: Game, appId: string | null): Promise<{ handle: Handle; st
         })
         .catch((error: unknown) => {
             dead = true;
+            liveStatus = null;
             game.log("info", `Steam bridge unavailable (${describe(error)}); achievements stay local.`);
             return null;
         });
@@ -228,7 +267,45 @@ export async function connectIfUnlocked(game: Game, appId: string | null): Promi
 
 /** Steam's view of the world, or the all-false answer when there is no Steam. */
 export async function steamStatus(game: Game, appId: string | null): Promise<SteamStatus> {
-    return (await connect(game, appId))?.status ?? UNAVAILABLE;
+    const active = await connect(game, appId);
+    return active ? refreshOverlayStatus(game, active) : UNAVAILABLE;
+}
+
+export async function openOverlay(game: Game, appId: string | null, dialog: string): Promise<boolean> {
+    const active = await connect(game, appId);
+    if (!active || !active.status.available) {
+        return false;
+    }
+    const status = await refreshOverlayStatus(game, active);
+    if (!status.overlayEnabled) {
+        return false;
+    }
+    try {
+        await active.handle.request("overlay.open", { dialog });
+        return true;
+    } catch (error) {
+        game.log("warning", `Steam overlay.open failed: ${describe(error)}`);
+        return false;
+    }
+}
+
+/** Refresh the live Overlay flag without letting an older reply overwrite a callback. */
+async function refreshOverlayStatus(game: Game, active: Connection): Promise<SteamStatus> {
+    const eventVersionBeforeRequest = overlayEventVersion;
+    try {
+        const reply = await active.handle.request<OverlayStatus>("overlay.status");
+        if (reply?.available === true) {
+            active.status.overlayEnabled = reply.enabled === true;
+            if (overlayEventVersion === eventVersionBeforeRequest) {
+                active.status.overlayActive = reply.active === true;
+            } else if (latestOverlayActive !== null) {
+                active.status.overlayActive = latestOverlayActive;
+            }
+        }
+    } catch (error) {
+        game.log("warning", `Steam overlay.status failed: ${describe(error)}`);
+    }
+    return active.status;
 }
 
 /**

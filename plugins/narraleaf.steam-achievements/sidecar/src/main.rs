@@ -12,10 +12,10 @@
 //! ```text
 //! host -> {"t":"hello","protocol":1,"pluginId":…,"sidecarId":…,"cwd":…,
 //!          "mode":"preview"|"production","game":{"name":…,"version":…}}
-//! us   -> {"t":"ready","protocol":1,"caps":["achievements","stats"]}
+//! us   -> {"t":"ready","protocol":1,"caps":["achievements","stats","overlay"]}
 //! host -> {"t":"req","id":7,"method":"achievements.unlock","params":{"id":"WIN"}}
 //! us   -> {"t":"res","id":7,"result":{…}}  |  {"t":"res","id":7,"error":{"message":"…"}}
-//! us   -> {"t":"evt","method":"…","params":{…}}          (available; unused here)
+//! us   -> {"t":"evt","method":"overlay.changed","params":{"active":true}}
 //! host -> {"t":"bye"}
 //! ```
 //!
@@ -124,6 +124,8 @@ impl Session {
             "available": status.available,
             "appId": status.app_id,
             "language": status.language,
+            "overlayEnabled": status.overlay_enabled,
+            "overlayActive": status.overlay_active,
         })
     }
 }
@@ -186,7 +188,13 @@ fn main() {
 
         let debounce_elapsed = session.last_write.map_or(false, |at| at.elapsed() >= STORE_DEBOUNCE);
         if let Some(active) = session.bridge.as_mut() {
-            active.run_callbacks();
+            for overlay_active in active.run_callbacks() {
+                send(json!({
+                    "t": "evt",
+                    "method": "overlay.changed",
+                    "params": { "active": overlay_active },
+                }));
+            }
             if active.dirty() && debounce_elapsed {
                 if let Err(error) = active.store() {
                     eprintln!("warn: {error}");
@@ -223,7 +231,7 @@ fn handle_line(line: &str, session: &mut Session) -> bool {
                 "protocol": PROTOCOL,
                 // What this build can do, not what Steam happens to be doing
                 // right now — `steam.status` answers that.
-                "caps": ["achievements", "stats"],
+                "caps": ["achievements", "stats", "overlay"],
             }));
             false
         }
@@ -323,6 +331,20 @@ fn dispatch(method: &str, params: &Value, session: &mut Session) -> Result<Value
             // cover every path — but it is part of the surface.
             active.store()?;
             session.last_write = None;
+            return Ok(json!({ "ok": true }));
+        }
+        "overlay.status" => {
+            let status = active.status();
+            return Ok(json!({
+                "available": status.available,
+                "enabled": status.overlay_enabled,
+                "active": status.overlay_active,
+            }));
+        }
+        "overlay.open" => {
+            active.open_overlay(
+                params.get("dialog").and_then(Value::as_str).unwrap_or("friends"),
+            )?;
             return Ok(json!({ "ok": true }));
         }
         other => return Err(format!("unknown method: {other}")),

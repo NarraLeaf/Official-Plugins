@@ -33,6 +33,7 @@ import {
 import {
     ask,
     echo,
+    openOverlay,
     readProgress,
     readStats,
     readUnlocked,
@@ -431,6 +432,68 @@ export function createSteamAchievementNodes(
                 nextPort: "next",
                 outputValues: { language: (await status(ctx)).language ?? "" },
             }),
+        },
+        {
+            type: `${PLUGIN_ID}.overlayStatus`,
+            displayName: t("node.overlayStatus"),
+            category: CATEGORY,
+            keywords: ["steam", "overlay", "status", "enabled", "active"],
+            graphKinds: ["event", "macro"],
+            isPure: false,
+            isLatent: true,
+            pins: [
+                execIn(t),
+                execNext(t),
+                { id: "available", kind: "output", semantic: "data", valueType: "boolean", label: t("pin.available") },
+                { id: "enabled", kind: "output", semantic: "data", valueType: "boolean", label: t("pin.enabled") },
+                { id: "active", kind: "output", semantic: "data", valueType: "boolean", label: t("pin.active") },
+            ],
+            execute: async ctx => {
+                const current = await status(ctx);
+                return {
+                    nextPort: "next",
+                    outputValues: {
+                        available: current.available,
+                        enabled: current.overlayEnabled,
+                        active: current.overlayActive,
+                    },
+                };
+            },
+        },
+        {
+            type: `${PLUGIN_ID}.openOverlay`,
+            displayName: t("node.openOverlay"),
+            category: CATEGORY,
+            keywords: ["steam", "overlay", "open", "friends", "community", "achievements"],
+            graphKinds: ["event", "macro"],
+            isPure: false,
+            isLatent: true,
+            pins: [
+                execIn(t),
+                execNext(t),
+                { id: "failed", kind: "output", semantic: "exec", label: t("pin.failed") },
+                { id: "error", kind: "output", semantic: "data", valueType: "string", label: t("pin.error") },
+            ],
+            inspectorParams: [{
+                key: "dialog",
+                label: t("param.overlayDialog"),
+                kind: "select",
+                options: [
+                    { value: "friends", label: "Friends" },
+                    { value: "community", label: "Community" },
+                    { value: "players", label: "Players" },
+                    { value: "settings", label: "Settings" },
+                    { value: "stats", label: "Stats" },
+                    { value: "achievements", label: "Achievements" },
+                ],
+            }],
+            execute: async ctx => {
+                const dialog = readString(ctx.params?.dialog) || "friends";
+                const opened = await openOverlay(ctx.game, appId(), dialog);
+                return opened
+                    ? { nextPort: "next", outputValues: { error: "" } }
+                    : { nextPort: "failed", outputValues: { error: "Steam Overlay is unavailable or disabled." } };
+            },
         },
         {
             type: `${PLUGIN_ID}.openStorePage`,

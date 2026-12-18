@@ -22,6 +22,14 @@ Spacewar (App ID 480), Valve's test app:
   commits them.
 - A `req` with no `id` produces no `res` frame, and `bye` exits 0.
 
+The bridge also reports `overlayEnabled` and `overlayActive` in `steam.init`
+and `steam.status`, accepts `overlay.status` and `overlay.open`, and forwards
+Steam's `GameOverlayActivated_t` as an `evt` frame with method
+`overlay.changed`. `overlay.open` rejects unsupported pages and calls while the
+Overlay is disabled. Overlay injection remains a property of the
+Steam-launched game process, so a standalone bridge smoke test can verify the
+API and protocol but cannot make the Overlay enabled by itself.
+
 macOS and Linux share every line of this source and are wired into the release
 workflow, but have not been run against a Steam client. Smoke-test their first
 release.
