@@ -167,6 +167,7 @@ function resolveStatId(ctx: ExecuteCtx): string {
 export function createSteamAchievementNodes(
     readCatalog: CatalogReader,
     t: Translate = translateEnglish,
+    configuredAppId: string | null = null,
 ): PluginBlueprintNodeDef[] {
     const catalog = (): AchievementCatalog => normalizeCatalog(readCatalog());
 
@@ -175,7 +176,7 @@ export function createSteamAchievementNodes(
      * the new value up on reload. Only the call that opens the connection acts
      * on it; the sidecar publishes it before `SteamAPI_Init`.
      */
-    const appId = (): string | null => catalog().appId ?? null;
+    const appId = (): string | null => configuredAppId ?? catalog().appId ?? null;
     const status = (ctx: ExecuteCtx) => steamStatus(ctx.game, appId());
     const send = (ctx: ExecuteCtx, method: string, params?: unknown) =>
         echo(ctx.game, appId(), method, params);
