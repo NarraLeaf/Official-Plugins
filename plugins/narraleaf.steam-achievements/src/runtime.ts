@@ -31,11 +31,13 @@ export default defineRuntimePlugin({
             }
             return data;
         };
-        app.game.blueprintNodes.registerMany(createSteamAchievementNodes(readCatalog));
+        app.game.blueprintNodes.registerMany(createSteamAchievementNodes(readCatalog, undefined, app.game.config.get("appId")));
         app.game.storyActions.registerMany(createSteamStoryActions(readCatalog));
 
         // Not awaited: setup must not hold the game's start for a child process.
-        connectIfUnlocked(app.game, normalizeCatalog(readCatalog()).appId ?? null).catch((error: unknown) => {
+        const configuredAppId = app.game.config.get("appId");
+        const catalogAppId = normalizeCatalog(readCatalog()).appId ?? null;
+        connectIfUnlocked(app.game, configuredAppId ?? catalogAppId).catch((error: unknown) => {
             app.game.log("warning", `Steam sync at start failed: ${error instanceof Error ? error.message : String(error)}`);
         });
     },

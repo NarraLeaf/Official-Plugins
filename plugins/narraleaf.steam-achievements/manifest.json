@@ -45,6 +45,17 @@
     "runtimeCapabilities": [
       "store"
     ],
+    "buildConfig": [
+      {
+        "key": "appId",
+        "label": "Steam App ID",
+        "description": "The numeric Steam App ID for this game.",
+        "type": "text",
+        "scope": "global",
+        "platforms": ["windows", "macos", "linux"],
+        "required": true
+      }
+    ],
     "externalLinks": [
       "https://store.steampowered.com/app/*",
       "steam://store/*"
